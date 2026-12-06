@@ -187,19 +187,19 @@ cmd_swarm() {
     c_ok "$name запущена: $fqdn"
   done
   az container list -g "$RG" \
-    --query "[?starts_with(name,'hm-drones')].{група:name, стан:instanceView.state, fqdn:ipAddress.fqdn, cpu:containers[0].resources.requests.cpu, памʼять:containers[0].resources.requests.memoryInGb}" -o table
+    --query "[?starts_with(name,'hm-drones')].{Group:name, State:provisioningState, FQDN:ipAddress.fqdn, CPU:containers[0].resources.requests.cpu, MemoryGB:containers[0].resources.requests.memoryInGb}" -o table
 }
 
 cmd_status() {
   step "Ресурси в $RG"
-  az resource list -g "$RG" --query "[].{тип:type, імʼя:name, регіон:location}" -o table || true
+  az resource list -g "$RG" --query "[].{Type:type, Name:name, Region:location}" -o table || true
   step "Перевірка сервісів"
   curl -fsS -m 8 "$GROUND_URL/health" >/dev/null && c_ok "наземна станція $GROUND_URL" || c_err "наземна станція не відповідає"
   curl -fsS -m 60 "$HIVE_URL/api/v1/ping" >/dev/null && c_ok "HiveMind $HIVE_URL" || c_err "HiveMind не відповідає (Render міг приспати сервіс — відкрийте URL ще раз)"
   local hives
   hives="$(curl -fsS -m 8 "$GROUND_URL/api/v1/client/hive" 2>/dev/null | grep -o '"HiveID"' | wc -l || true)"
   c_info "Communication Control бачить точок на мапі: $hives"
-  az container list -g "$RG" --query "[?starts_with(name,'hm-drones')].{група:name, стан:instanceView.state}" -o table 2>/dev/null || true
+  az container list -g "$RG" --query "[?starts_with(name,'hm-drones')].{Group:name, State:provisioningState}" -o table 2>/dev/null || true
 }
 
 cmd_logs() {
