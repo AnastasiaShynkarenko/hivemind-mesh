@@ -1,0 +1,22 @@
+{$SITE_ADDRESS} {
+	encode gzip
+	header -Server
+
+	handle /health {
+		respond "hm-ground OK" 200
+	}
+
+	@cc path /api/* /swagger*
+	handle @cc {
+		reverse_proxy communication-control:8080
+	}
+
+	handle {
+		reverse_proxy map-client:80
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

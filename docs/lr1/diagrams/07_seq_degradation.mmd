@@ -1,0 +1,26 @@
+sequenceDiagram
+    autonumber
+    participant EM as Емулятор деградації
+    participant S2 as Drone S2
+    participant S3 as Drone S3
+    participant HM as HiveMind Mesh
+    participant CC as Communication Control
+
+    EM->>S2: PUT /api/v1/drone/links/S3/quality {quality: 0.1, latencyMs: 80}
+    S2->>S2: Peer Link Manager: q(S2→S3)=0.1, стан Degraded
+    S2-->>EM: 200 {peerId: S3, state: Degraded}
+    EM->>S3: PUT /api/v1/drone/links/S2/quality {quality: 0.1}
+    loop кожні reportIntervalMs
+        S2->>HM: PUT /api/v1/mesh/drones/S2/links (через mesh)
+    end
+    HM->>HM: Link Health Monitor: Active→Degraded,<br/>version++
+    HM->>HM: Route Planner: перерахунок таблиці маршрутів
+    HM->>HM: Connectivity Analyzer: покриття, мости
+    alt рій зв'язний
+        Note over HM,CC: INFO: маршрути до S3, K2 змінено
+    else є недосяжні дрони
+        HM->>HM: ERROR: дрони [K2] ізольовано
+        HM->>HM: автоматична перебудова (proximity) за політикою
+    end
+    HM->>CC: POST /api/v1/hive/telemetry (звичайний цикл, стан рою)
+    Note over S2,CC: якщо від сусіда немає heartbeat ≥ 3 інтервали → q згасає до 0, лінк Down

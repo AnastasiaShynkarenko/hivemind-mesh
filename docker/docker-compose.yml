@@ -1,0 +1,32 @@
+name: hivemind-mesh-lab
+services:
+  redis:
+    image: redis:7
+    container_name: hm-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  communication-control:
+    image: registry.gitlab.com/kzotkin/hiveemulator/communication-control
+    container_name: hm-com-control
+    restart: unless-stopped
+    environment:
+      Redis__ConnectionString: "redis:6379"
+    ports:
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+
+  map-client:
+    image: registry.gitlab.com/kzotkin/hiveemulator/map-client
+    container_name: hm-map-client
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    volumes:
+      - ./map-config.json:/usr/share/nginx/html/config.json:ro
+    depends_on:
+      - communication-control

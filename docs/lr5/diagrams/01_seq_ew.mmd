@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant OP as Оператор (Hive Map)
+    participant CC as Communication Control
+    participant HM as HiveMind
+    participant S2 as Drone S2
+    participant R1 as Drone R1
+
+    OP->>CC: POST /client/interference {Location, RadiusKM}
+    CC->>HM: POST /api/v1/command SetInterference
+    Note over HM: зона РЕБ, множник якості f(d) для дронів у зоні
+    HM->>S2: PUT /drone/links/R1/degradation {qualityFactor, lossRate, source: ew}
+    HM->>R1: PUT /drone/links/S2/degradation
+    Note over S2,R1: втрата пінгів, EWMA падає
+    S2->>HM: звіт: R1 Degraded, q = 0,12
+    Note over HM: подія degraded, маршрути в обхід
+    HM->>HM: перебудова плану з урахуванням РЕБ
+    HM->>S2: SetTopology add / prune
+    OP->>CC: DELETE /client/interference/{id}
+    CC->>HM: DeleteInterference
+    HM->>S2: DELETE /drone/links/R1/degradation?source=ew
+    HM->>HM: відновлення оптимального плану

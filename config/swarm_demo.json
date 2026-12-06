@@ -1,0 +1,100 @@
+{
+  "hiveId": "HIVE-01",
+  "hiveLocation": {
+    "Lat": 50.45,
+    "Long": 30.5
+  },
+  "radioRangeM": 4000,
+  "hiveRangeM": 6500,
+  "topology": "proximity",
+  "drones": [
+    {
+      "droneId": "R1",
+      "droneType": "Relay",
+      "host": "127.0.0.1",
+      "port": 9101,
+      "location": {
+        "Lat": 50.454496,
+        "Long": 30.542307
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "R2",
+      "droneType": "Relay",
+      "host": "127.0.0.1",
+      "port": 9102,
+      "location": {
+        "Lat": 50.478777,
+        "Long": 30.531025
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "S1",
+      "droneType": "Scout",
+      "host": "127.0.0.1",
+      "port": 9103,
+      "location": {
+        "Lat": 50.435612,
+        "Long": 30.516923
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "S2",
+      "droneType": "Scout",
+      "host": "127.0.0.1",
+      "port": 9104,
+      "location": {
+        "Lat": 50.464388,
+        "Long": 30.576152
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "S3",
+      "droneType": "Scout",
+      "host": "127.0.0.1",
+      "port": 9105,
+      "location": {
+        "Lat": 50.451799,
+        "Long": 30.604356
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "S4",
+      "droneType": "Scout",
+      "host": "127.0.0.1",
+      "port": 9106,
+      "location": {
+        "Lat": 50.489568,
+        "Long": 30.56205
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "K1",
+      "droneType": "Striker",
+      "host": "127.0.0.1",
+      "port": 9107,
+      "location": {
+        "Lat": 50.439209,
+        "Long": 30.573332
+      },
+      "height": 120.0
+    },
+    {
+      "droneId": "K2",
+      "droneType": "Striker",
+      "host": "127.0.0.1",
+      "port": 9108,
+      "location": {
+        "Lat": 50.458993,
+        "Long": 30.632561
+      },
+      "height": 120.0
+    }
+  ]
+}

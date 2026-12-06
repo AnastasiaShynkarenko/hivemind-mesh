@@ -1,0 +1,72 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ЛР2: рій — HiveMind + 8 дронів (CC у Docker)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/run_swarm.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "ЛР2: рій без Docker (mock CC)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/run_swarm.py",
+      "args": ["--mock-cc"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "ЛР2: лише HiveMind",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hivemind_mesh.hive",
+      "args": ["--telemetry-interval-ms", "5000"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "ЛР2: один дрон S1 (HTTP)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hivemind_mesh.drone",
+      "args": ["--drone-id", "S1", "--drone-type", "Scout", "--port", "9103",
+               "--hive-url", "http://127.0.0.1:5149", "--offset-east-km", "1.2", "--offset-north-km", "-1.6"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "ЛР2: mock Communication Control",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hivemind_mesh.cc.mock_server",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "ЛР1: демонстрація + рисунки PNG",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/demo_lr1.py",
+      "args": ["--plot"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "env": { "PYTHONIOENCODING": "utf-8" }
+    },
+    {
+      "name": "Тести (pytest)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-v"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

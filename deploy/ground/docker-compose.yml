@@ -1,0 +1,47 @@
+name: hm-ground
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: hm-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redis-data:/data
+
+  communication-control:
+    image: registry.gitlab.com/kzotkin/hiveemulator/communication-control
+    container_name: hm-com-control
+    restart: unless-stopped
+    environment:
+      Redis__ConnectionString: "redis:6379"
+    depends_on:
+      - redis
+
+  map-client:
+    image: registry.gitlab.com/kzotkin/hiveemulator/map-client
+    container_name: hm-map-client
+    restart: unless-stopped
+    volumes:
+      - ./map-config.json:/usr/share/nginx/html/config.json:ro
+    depends_on:
+      - communication-control
+
+  gateway:
+    image: caddy:2-alpine
+    container_name: hm-gateway
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - communication-control
+      - map-client
+
+volumes:
+  redis-data:
+  caddy-data:

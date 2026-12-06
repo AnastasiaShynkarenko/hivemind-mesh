@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: hm-hive
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/ping
+    autoDeploy: true
+    envVars:
+      - key: HIVE_CC_URL
+        sync: false
+      - key: HIVE_TLS_CA_B64
+        sync: false
+      - key: HIVE_HIVE_ID
+        value: HIVE-01
+      - key: HIVE_TELEMETRY_INTERVAL_MS
+        value: "5000"
+      - key: LOG_LEVEL
+        value: INFO
