@@ -161,7 +161,9 @@ class MeshDelivery:
         try:
             resp = await self.http.post(endpoint.base_url + RELAY_PATH, json=envelope.to_dict(), timeout=timeout)
         except httpx.HTTPError as exc:
-            return {"delivered": False, "failedLink": [hive, first], "reason": type(exc).__name__}
+            detail = str(exc).strip()
+            reason = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+            return {"delivered": False, "failedLink": [hive, first], "reason": reason[:240]}
         try:
             data = resp.json()
         except ValueError:

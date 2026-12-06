@@ -135,12 +135,17 @@ cmd_certs() {
   return 10
 }
 
+ca_fp() {
+  python3 -c "import sys;from cryptography import x509;from cryptography.hazmat.primitives import hashes;print(x509.load_pem_x509_certificate(open(sys.argv[1],'rb').read()).fingerprint(hashes.SHA256()).hex()[:16])" "$OUT/certs/ca.pem"
+}
+
 cmd_render_env() {
   cmd_certs >/dev/null || true
   step "Змінні оточення для Render (HiveMind)"
   echo "HIVE_CC_URL=$GROUND_URL"
   echo "HIVE_TLS_CA_B64=$(base64 -w0 "$OUT/certs/ca.pem")"
   echo
+  c_info "відбиток CA: $(ca_fp) — у https://<HiveMind>/api/v1/status поле droneCaFingerprint має бути таким самим"
   c_info "HIVE_TLS_CA_B64 — це публічний сертифікат CA (не секрет): з ним HiveMind перевіряє дронів"
 }
 

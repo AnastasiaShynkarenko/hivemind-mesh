@@ -4,6 +4,10 @@ import asyncio
 import contextlib
 import logging
 import time
+from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 
 from ..cc import CommunicationControlClient, HealthStatus, HiveCommand, Interference
 from ..config import HiveSettings
@@ -16,6 +20,16 @@ from .delivery import DeliveryReport, MeshDelivery
 from .movement import step_towards
 from .topology_manager import TopologyManager
 from .state import HiveRuntimeState
+
+
+def ca_fingerprint(path: str | None) -> str | None:
+    if not path:
+        return None
+    try:
+        cert = x509.load_pem_x509_certificate(Path(path).read_bytes())
+        return cert.fingerprint(hashes.SHA256()).hex()[:16]
+    except Exception:
+        return "unreadable"
 
 log = logging.getLogger("hivemind")
 
@@ -313,4 +327,5 @@ class HiveMindService:
         return {**self.state.to_dict(), "drones": len(self.topology.drones),
                 "uptimeS": round(time.time() - self._started_at, 1),
                 "runtime": {"platform": s.platform, "publicUrl": s.public_url, "ccUrl": s.cc_url,
-                            "meshTls": s.tls.enabled, "trustsDroneCa": bool(s.tls.ca_file)}}
+                            "meshTls": s.tls.enabled, "trustsDroneCa": bool(s.tls.ca_file),
+                            "droneCaFingerprint": ca_fingerprint(s.tls.ca_file)}}

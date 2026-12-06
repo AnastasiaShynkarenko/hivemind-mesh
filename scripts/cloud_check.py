@@ -141,6 +141,8 @@ def check_hive(c: httpx.Client, hive: str) -> tuple[dict, dict | None]:
     else:
         bad("HiveMind не підключений до Communication Control",
             "у Render перевірте HIVE_CC_URL (адреса наземної станції з https://)")
+    if rt.get("droneCaFingerprint"):
+        note(f"відбиток CA дронів у HiveMind: {rt['droneCaFingerprint']} (має збігатися з render-env у Cloud Shell)")
     if not rt.get("trustsDroneCa"):
         bad("HiveMind не має CA дронів — команди дронам по HTTPS не пройдуть",
             "додайте в Render змінну HIVE_TLS_CA_B64 (bash deploy/azure/hm.sh render-env)")
