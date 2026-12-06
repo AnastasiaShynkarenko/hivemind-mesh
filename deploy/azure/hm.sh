@@ -9,16 +9,20 @@ CONFIG="${HM_ENV:-$HERE/hm.env}"
 source "$CONFIG"
 
 GROUND_LABEL="hm-ground-$SUFFIX"
-DRONES_LABEL="hm-drones-$SUFFIX"
 GROUND_FQDN="$GROUND_LABEL.$REGION.cloudapp.azure.com"
-DRONES_FQDN="$DRONES_LABEL.$REGION.azurecontainer.io"
+DRONE_GROUPS="${DRONE_GROUPS:-R1 R2|S1 S2|S3 S4|K1 K2}"
+IFS='|' read -ra DGROUPS <<< "$DRONE_GROUPS"
 GROUND_SCHEME="${GROUND_SCHEME:-https}"
 GROUND_URL="$GROUND_SCHEME://$GROUND_FQDN"
 if [[ "$GROUND_SCHEME" == "https" ]]; then SITE_ADDRESS="$GROUND_FQDN"; else SITE_ADDRESS=":80"; fi
 IMAGE="ghcr.io/$(echo "$GITHUB_USER" | tr '[:upper:]' '[:lower:]')/hivemind-mesh:latest"
 VM_NAME="hm-ground"
-ACI_NAME="hm-drones"
-DRONE_COUNT="${DRONE_COUNT:-8}"
+
+aci_name() { echo "hm-drones-$1"; }
+aci_label() { echo "hm-drones-$SUFFIX-$1"; }
+aci_fqdn() { echo "$(aci_label "$1").$REGION.azurecontainer.io"; }
+aci_all() { local i; for ((i = 1; i <= ${#DGROUPS[@]}; i++)); do aci_name "$i"; done; }
+drone_hosts() { local i; for ((i = 1; i <= ${#DGROUPS[@]}; i++)); do aci_fqdn "$i"; done; echo localhost 127.0.0.1; }
 
 c_ok() { printf '\033[92m[OK]\033[0m %s\n' "$*"; }
 c_info() { printf '\033[96m[..]\033[0m %s\n' "$*"; }
@@ -118,17 +122,21 @@ cmd_ground() {
 
 cmd_certs() {
   mkdir -p "$OUT/certs"
-  if [[ -f "$OUT/certs/server.pem" ]]; then
+  local hosts
+  hosts="$(drone_hosts | tr '\n' ' ' | xargs)"
+  if [[ -f "$OUT/certs/server.pem" && "$(cat "$OUT/certs/hosts.txt" 2>/dev/null)" == "$hosts" ]]; then
     c_ok "сертифікати дронів уже є: $OUT/certs"
-    return
+    return 0
   fi
   python3 -c "import cryptography" 2>/dev/null || python3 -m pip install --user -q cryptography
-  python3 "$ROOT/scripts/gen_certs.py" --out "$OUT/certs" --hosts "$DRONES_FQDN" localhost 127.0.0.1
-  c_ok "власний CA і сертифікат дронів для $DRONES_FQDN"
+  python3 "$ROOT/scripts/gen_certs.py" --out "$OUT/certs" --hosts $hosts >/dev/null
+  echo "$hosts" > "$OUT/certs/hosts.txt"
+  c_ok "новий власний CA і сертифікат дронів для: $hosts"
+  return 10
 }
 
 cmd_render_env() {
-  cmd_certs >/dev/null
+  cmd_certs >/dev/null || true
   step "Змінні оточення для Render (HiveMind)"
   echo "HIVE_CC_URL=$GROUND_URL"
   echo "HIVE_TLS_CA_B64=$(base64 -w0 "$OUT/certs/ca.pem")"
@@ -138,32 +146,48 @@ cmd_render_env() {
 
 cmd_swarm() {
   need_config
-  step "CaaS: рій дронів в Azure Container Instances"
+  step "CaaS: рій дронів в Azure Container Instances (${#DGROUPS[@]} контейнерні групи)"
   providers
   group
-  cmd_certs
-  local ports=() i
-  for ((i = 0; i < DRONE_COUNT; i++)); do ports+=("$((9101 + i))"); done
-  for ((i = 0; i < DRONE_COUNT; i++)); do ports+=("$((9201 + i))"); done
-  if az container show -g "$RG" -n "$ACI_NAME" -o none 2>/dev/null; then
-    c_info "контейнерна група вже є — перестворюю з новими налаштуваннями"
-    az container delete -g "$RG" -n "$ACI_NAME" --yes -o none
+  local rc=0
+  cmd_certs || rc=$?
+  if [[ $rc -eq 10 ]]; then
+    c_err "сертифікати дронів створено заново, тому HiveMind на Render треба дати новий CA:"
+    echo "HIVE_TLS_CA_B64=$(base64 -w0 "$OUT/certs/ca.pem")"
+    c_info "Render → hm-hive → Environment → HIVE_TLS_CA_B64 → вставте значення вище → Save, rebuild and deploy"
+    c_info "коли Render знову Live, запустіть ще раз: bash deploy/azure/hm.sh swarm"
+    exit 1
   fi
-  c_info "образ $IMAGE, HiveMind $HIVE_URL"
-  az container create -g "$RG" -n "$ACI_NAME" -l "$REGION" \
-    --image "$IMAGE" --os-type Linux --cpu 1 --memory 1.5 \
-    --ip-address Public --dns-name-label "$DRONES_LABEL" --ports "${ports[@]}" --protocol TCP \
-    --restart-policy Always \
-    --command-line "python scripts/cloud_swarm.py" \
-    --environment-variables HIVE_URL="$HIVE_URL" CC_URL="$GROUND_URL" PUBLIC_HOST="$DRONES_FQDN" LOG_LEVEL=INFO \
-    --secure-environment-variables \
-      SWARM_TLS_CERT_B64="$(base64 -w0 "$OUT/certs/server.pem")" \
-      SWARM_TLS_KEY_B64="$(base64 -w0 "$OUT/certs/server.key")" \
-      SWARM_TLS_CA_B64="$(base64 -w0 "$OUT/certs/ca.pem")" \
-    -o none
-  c_ok "контейнерна група $ACI_NAME запущена: $DRONES_FQDN"
-  az container show -g "$RG" -n "$ACI_NAME" \
-    --query "{стан:instanceView.state, ip:ipAddress.ip, fqdn:ipAddress.fqdn, cpu:containers[0].resources.requests.cpu, памʼять:containers[0].resources.requests.memoryInGb}" -o table
+  if az container show -g "$RG" -n hm-drones -o none 2>/dev/null; then
+    az container delete -g "$RG" -n hm-drones --yes -o none
+  fi
+  local i n drones name label fqdn ports
+  for ((i = 1; i <= ${#DGROUPS[@]}; i++)); do
+    drones="${DGROUPS[$((i - 1))]}"
+    name="$(aci_name "$i")"; label="$(aci_label "$i")"; fqdn="$(aci_fqdn "$i")"
+    read -ra list <<< "$drones"
+    ports=()
+    for ((n = 0; n < ${#list[@]}; n++)); do ports+=("$((9101 + n))" "$((9201 + n))"); done
+    if az container show -g "$RG" -n "$name" -o none 2>/dev/null; then
+      az container delete -g "$RG" -n "$name" --yes -o none
+    fi
+    c_info "група $i/${#DGROUPS[@]}: $name, дрони $drones, порти ${ports[*]}"
+    az container create -g "$RG" -n "$name" -l "$REGION" \
+      --image "$IMAGE" --os-type Linux --cpu 0.5 --memory 1 \
+      --ip-address Public --dns-name-label "$label" --ports "${ports[@]}" --protocol TCP \
+      --restart-policy Always \
+      --command-line "python scripts/cloud_swarm.py" \
+      --environment-variables HIVE_URL="$HIVE_URL" CC_URL="$GROUND_URL" PUBLIC_HOST="$fqdn" \
+        SWARM_DRONES="$drones" LOG_LEVEL=INFO \
+      --secure-environment-variables \
+        SWARM_TLS_CERT_B64="$(base64 -w0 "$OUT/certs/server.pem")" \
+        SWARM_TLS_KEY_B64="$(base64 -w0 "$OUT/certs/server.key")" \
+        SWARM_TLS_CA_B64="$(base64 -w0 "$OUT/certs/ca.pem")" \
+      -o none
+    c_ok "$name запущена: $fqdn"
+  done
+  az container list -g "$RG" \
+    --query "[?starts_with(name,'hm-drones')].{група:name, стан:instanceView.state, fqdn:ipAddress.fqdn, cpu:containers[0].resources.requests.cpu, памʼять:containers[0].resources.requests.memoryInGb}" -o table
 }
 
 cmd_status() {
@@ -175,13 +199,12 @@ cmd_status() {
   local hives
   hives="$(curl -fsS -m 8 "$GROUND_URL/api/v1/client/hive" 2>/dev/null | grep -o '"HiveID"' | wc -l || true)"
   c_info "Communication Control бачить точок на мапі: $hives"
-  az container show -g "$RG" -n "$ACI_NAME" --query "instanceView.state" -o tsv 2>/dev/null \
-    | sed 's/^/[..] стан рою в ACI: /' || true
+  az container list -g "$RG" --query "[?starts_with(name,'hm-drones')].{група:name, стан:instanceView.state}" -o table 2>/dev/null || true
 }
 
 cmd_logs() {
   case "${1:-swarm}" in
-    swarm) az container logs -g "$RG" -n "$ACI_NAME" | tail -n "${2:-60}" ;;
+    swarm) for name in $(aci_all); do echo "== $name"; az container logs -g "$RG" -n "$name" | tail -n "${2:-20}"; done ;;
     ground)
       az vm run-command invoke -g "$RG" -n "$VM_NAME" --command-id RunShellScript \
         --scripts "cloud-init status; cd /opt/hm-ground && docker compose ps && docker compose logs --tail 25" \
@@ -207,20 +230,22 @@ cmd_ground_mode() {
 cmd_ssh() { ssh -o StrictHostKeyChecking=accept-new "azureuser@$GROUND_FQDN" "${@}"; }
 
 cmd_restart_swarm() {
-  c_info "перезапускаю контейнерну групу $ACI_NAME (імітація відмови сегмента)..."
-  az container restart -g "$RG" -n "$ACI_NAME" -o none
+  c_info "перезапускаю всі контейнерні групи рою (імітація відмови сегмента)..."
+  for name in $(aci_all); do az container restart -g "$RG" -n "$name" --no-wait -o none; done
   c_ok "рій перезапущено; дрони повторно приєднаються до HiveMind за 20-60 с"
 }
 
 cmd_stop() {
-  az container stop -g "$RG" -n "$ACI_NAME" -o none 2>/dev/null && c_ok "рій зупинено" || true
+  for name in $(aci_all); do az container stop -g "$RG" -n "$name" -o none 2>/dev/null || true; done
+  c_ok "рій зупинено"
   az vm deallocate -g "$RG" -n "$VM_NAME" -o none && c_ok "ВМ вимкнено (deallocate) — за обчислення не платимо"
 }
 
 cmd_start() {
   az vm start -g "$RG" -n "$VM_NAME" -o none && c_ok "ВМ увімкнено"
   wait_url "$GROUND_URL/health" 300 && c_ok "наземна станція працює" || c_err "наземна станція ще не відповідає"
-  az container start -g "$RG" -n "$ACI_NAME" -o none && c_ok "рій запущено"
+  for name in $(aci_all); do az container start -g "$RG" -n "$name" --no-wait -o none; done
+  c_ok "рій запускається"
 }
 
 cmd_delete() {
@@ -231,7 +256,10 @@ cmd_delete() {
 cmd_info() {
   echo "Наземна станція (IaaS, Azure VM):    $GROUND_URL"
   echo "HiveMind (PaaS, Render):             $HIVE_URL"
-  echo "Рій дронів (CaaS, Azure ACI):        $DRONES_FQDN  порти 9101-9108 / 9201-9208"
+  local i
+  for ((i = 1; i <= ${#DGROUPS[@]}; i++)); do
+    echo "Рій, група $i (CaaS, Azure ACI):     $(aci_fqdn "$i")  дрони ${DGROUPS[$((i - 1))]}"
+  done
   echo "Образ (GitHub Container Registry):   $IMAGE"
 }
 

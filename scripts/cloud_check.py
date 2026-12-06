@@ -147,42 +147,50 @@ def check_hive(c: httpx.Client, hive: str) -> tuple[dict, dict | None]:
     return row, st
 
 
-def check_drones(c: httpx.Client, hive: str, drones_host: str, ca: Path | None) -> dict:
-    section(f"3. Рій дронів — CaaS (Azure Container Instances): {drones_host}")
-    row = {"name": "Рій дронів (8 шт.)", "model": "CaaS · Azure ACI", "url": drones_host, "ms": None}
+def check_drones(c: httpx.Client, hive: str, ca: Path | None) -> dict:
+    section("3. Рій дронів — CaaS (Azure Container Instances)")
+    row = {"name": "Рій дронів (8 шт.)", "model": "CaaS · Azure ACI", "url": "", "ms": None}
     r, _, err = timed(c, "GET", f"{hive}/api/v1/mesh/drones")
     drones = r.json() if r is not None and r.status_code == 200 else []
     if not drones:
         bad("до HiveMind не приєднався жоден дрон",
             "bash deploy/azure/hm.sh logs swarm — чи правильна HIVE_URL і чи дрони бачать HiveMind")
         return row
-    hosts = {(d.get("endpoint") or {}).get("host") for d in drones}
-    ok(f"приєдналось дронів: {len(drones)} ({', '.join(sorted(d['droneId'] for d in drones))}); "
-       f"їхня адреса: {', '.join(sorted(h for h in hosts if h))}")
-    info = cert_info(drones_host, 9101)
+    groups: dict[str, list[tuple[str, int]]] = {}
+    for d in drones:
+        ep = d.get("endpoint") or {}
+        if ep.get("host"):
+            groups.setdefault(ep["host"], []).append((d["droneId"], ep.get("port", 9101)))
+    ok(f"приєдналось дронів: {len(drones)} у {len(groups)} контейнерних групах")
+    for host, members in sorted(groups.items()):
+        note(f"{host}: {', '.join(f'{d}:{p}' for d, p in sorted(members))}")
+    row["url"] = f"{len(groups)} групи: " + ", ".join(sorted(h.split('.')[0] for h in groups))
+    first_host, first = sorted(groups.items())[0]
+    info = cert_info(first_host, first[0][1])
     if info:
-        ok(f"порт 9101: TLS {info['tls']}, сертифікат від «{info['issuer']}» (власний CA), SAN: {', '.join(info['sans'])}")
+        ok(f"TLS {info['tls']}, сертифікат від «{info['issuer']}» (власний CA), SAN: {len(info['sans'])} імен, "
+           f"зокрема {info['sans'][0]}")
     else:
-        bad("порт 9101 дрона недоступний з інтернету", "перевірте, що контейнерна група в стані Running")
+        bad(f"порт {first[0][1]} дронів недоступний з інтернету", "перевірте, що контейнерні групи в стані Running")
     verify: bool | ssl.SSLContext = False
     if ca and ca.exists():
         verify = ssl.create_default_context(cafile=str(ca))
+    times = []
     with httpx.Client(verify=verify, timeout=8) as dc:
-        times = []
-        for port in (9101, 9102, 9103):
-            r, ms, err = timed(dc, "GET", f"https://{drones_host}:{port}/api/v1/ping")
+        for host, members in sorted(groups.items()):
+            r, ms, err = timed(dc, "GET", f"https://{host}:{members[0][1]}/api/v1/ping")
             if r is not None and r.status_code == 200:
                 times.append(ms)
-        if times:
-            row["ms"] = min(times)
-            how = "з перевіркою сертифіката через ca.pem" if verify else "без ca.pem (лише шифрування)"
-            ok(f"дрони напряму відповідають по HTTPS {how}: {min(times):.0f}–{max(times):.0f} мс")
+    if times:
+        row["ms"] = min(times)
+        how = "з перевіркою сертифіката через ca.pem" if verify else "без ca.pem (лише шифрування)"
+        ok(f"усі {len(times)} групи відповідають по HTTPS {how}: {min(times):.0f}–{max(times):.0f} мс")
     links = sum(len(d.get("links", [])) for d in drones) // 2
-    ok(f"mesh-зв'язків між дронами: ~{links}")
+    ok(f"mesh-зв'язків між дронами: ~{links} (і всередині груп, і між групами через інтернет)")
     return row
 
 
-def check_cc_view(c: httpx.Client, ground: str, hive_host: str, drones_host: str) -> None:
+def check_cc_view(c: httpx.Client, ground: str) -> None:
     section("4. Що бачить Communication Control (точки на Hive Map)")
     r, _, err = timed(c, "GET", f"{ground}/api/v1/client/hive")
     hives = r.json() if r is not None and r.status_code == 200 else []
@@ -194,8 +202,8 @@ def check_cc_view(c: httpx.Client, ground: str, hive_host: str, drones_host: str
     else:
         bad("CC не знає HIVE-01", "дивіться логи HiveMind у Render: рядок «connected to CC»")
     if subs:
-        ok(f"дронів на мапі: {len(subs)}, CC шле їм команди на "
-           f"{subs[0].get('HiveSchema')}://{subs[0].get('HiveIP')}:{subs[0].get('HivePort')}…")
+        hosts = sorted({str(h.get('HiveIP')).split('.')[0] for h in subs})
+        ok(f"дронів на мапі: {len(subs)}, CC шле їм команди по HTTP на {', '.join(hosts)} (порти від 9201)")
     else:
         bad("дронів на мапі немає", "дрони реєструються на мапі через ~10 с після приєднання до HiveMind")
     stale = [h["HiveID"] for h in hives if h not in main and h not in subs]
@@ -235,13 +243,11 @@ def main() -> None:
     p.add_argument("--ground", default=os.getenv("HM_GROUND") or
                    (f"{scheme}://hm-ground-{suffix}.{region}.cloudapp.azure.com" if suffix else None))
     p.add_argument("--hive", default=os.getenv("HM_HIVE") or env.get("HIVE_URL"))
-    p.add_argument("--drones", default=os.getenv("HM_DRONES") or
-                   (f"hm-drones-{suffix}.{region}.azurecontainer.io" if suffix else None))
     p.add_argument("--ca", default=str(ROOT / "deploy" / "out" / "certs" / "ca.pem"))
     p.add_argument("--target", default="K2")
     a = p.parse_args()
-    if not (a.ground and a.hive and a.drones):
-        sys.exit("вкажіть --ground, --hive і --drones або заповніть deploy/azure/hm.env")
+    if not (a.ground and a.hive):
+        sys.exit("вкажіть --ground і --hive або заповніть deploy/azure/hm.env")
     ground, hive = a.ground.rstrip("/"), a.hive.rstrip("/")
 
     print(f"{BOLD}Перевірка хмарного розгортання HiveMind Mesh (РГР){RESET}")
@@ -251,8 +257,8 @@ def main() -> None:
         hive_row, status = check_hive(c, hive)
         rows.append(hive_row)
         if status:
-            rows.append(check_drones(c, hive, a.drones, Path(a.ca)))
-        check_cc_view(c, ground, urlparse(hive).hostname or "", a.drones)
+            rows.append(check_drones(c, hive, Path(a.ca)))
+        check_cc_view(c, ground)
         if status:
             check_command(c, hive, a.target)
     summary(rows)
